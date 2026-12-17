@@ -14,6 +14,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,23 +47,46 @@ public abstract class OverwriteMixinBasicRecipeTransferHandlerServer {
     /**
      * @author highyul
      * @reason Optimize recipe transfer to O(1) arithmetic formulas to prevent loops and server freezing.
+     *         Up to JEI 15.20.x this is the entry point the "+" button reaches. From the version that
+     *         introduced the WithResult pipeline this method is only a legacy wrapper, so the injector
+     *         below takes over; both funnels share the same fast path.
      */
     @Overwrite
     public static void setItems(Player player, List<TransferOperation> transferOperations, List<Slot> craftingSlots, List<Slot> inventorySlots, boolean maxTransfer, boolean requireCompleteSets) {
-        if (RecipeTransferUtil.validateSlots(player, transferOperations, craftingSlots, inventorySlots)) {
-            Map<Slot, ItemStack> recipeSlotToTakenStacks = biggerstackssafetyvalve$takeRequiredItemsFast(player, transferOperations, craftingSlots, inventorySlots, maxTransfer);
+        biggerstackssafetyvalve$fastTransfer(player, transferOperations, craftingSlots, inventorySlots, maxTransfer, requireCompleteSets);
+    }
 
-            if (!recipeSlotToTakenStacks.isEmpty()) {
-                List<ItemStack> clearedCraftingItems = clearCraftingGrid(craftingSlots, player);
-                List<ItemStack> remainderItems = putItemsIntoCraftingGrid(recipeSlotToTakenStacks, requireCompleteSets);
-                stowItems(player, inventorySlots, clearedCraftingItems);
-                stowItems(player, inventorySlots, remainderItems);
-                AbstractContainerMenu container = player.containerMenu;
-                container.broadcastChanges();
-            } else {
-                biggerstackssafetyvalve$LOGGER.error("Tried to transfer recipe but was unable to remove any items from the inventory.");
-            }
+    /**
+     * JEI's newer pipeline (the {@code ...WithResult} packets) calls this directly, so the overwrite above
+     * is off the hot path there. require = 0 keeps the injector optional: on JEI builds that do not have
+     * this method it is skipped and the {@code setItems} overwrite stays the live entry point, which keeps
+     * a single jar working on both sides of the change.
+     */
+    @Inject(method = "setItemsWithResult", at = @At("HEAD"), cancellable = true, require = 0)
+    private static void biggerstackssafetyvalve$onSetItemsWithResult(Player player, List<TransferOperation> transferOperations, List<Slot> craftingSlots, List<Slot> inventorySlots, boolean maxTransfer, boolean requireCompleteSets, CallbackInfoReturnable<Boolean> cir) {
+        cir.setReturnValue(biggerstackssafetyvalve$fastTransfer(player, transferOperations, craftingSlots, inventorySlots, maxTransfer, requireCompleteSets));
+    }
+
+    @Unique
+    private static boolean biggerstackssafetyvalve$fastTransfer(Player player, List<TransferOperation> transferOperations, List<Slot> craftingSlots, List<Slot> inventorySlots, boolean maxTransfer, boolean requireCompleteSets) {
+        if (!RecipeTransferUtil.validateSlots(player, transferOperations, craftingSlots, inventorySlots)) {
+            return false;
         }
+
+        Map<Slot, ItemStack> recipeSlotToTakenStacks = biggerstackssafetyvalve$takeRequiredItemsFast(player, transferOperations, craftingSlots, inventorySlots, maxTransfer);
+
+        if (recipeSlotToTakenStacks.isEmpty()) {
+            biggerstackssafetyvalve$LOGGER.error("Tried to transfer recipe but was unable to remove any items from the inventory.");
+            return false;
+        }
+
+        List<ItemStack> clearedCraftingItems = clearCraftingGrid(craftingSlots, player);
+        List<ItemStack> remainderItems = putItemsIntoCraftingGrid(recipeSlotToTakenStacks, requireCompleteSets);
+        stowItems(player, inventorySlots, clearedCraftingItems);
+        stowItems(player, inventorySlots, remainderItems);
+        AbstractContainerMenu container = player.containerMenu;
+        container.broadcastChanges();
+        return true;
     }
 
     @Unique

@@ -102,7 +102,7 @@ dependencies {
     // Competing MODs / Prerequisite MODs
     implementation fg.deobf("curse.maven:bigger-stacks-564896:7683469")
 
-    implementation fg.deobf("curse.maven:jei-238222:6600311")
+    implementation fg.deobf("curse.maven:jei-238222:9882487")
 
     implementation fg.deobf("curse.maven:spark-361579:4738952")
 
@@ -121,7 +121,7 @@ dependencies {
     implementation fg.deobf("curse.maven:sophisticated-storage-619320:9341479")
     implementation fg.deobf("curse.maven:sophisticated-core-618298:9341400")
 
-    implementation fg.deobf("curse.maven:re-avaritia-623969:8838608")
+    implementation fg.deobf("curse.maven:re-avaritia-623969:10105995")
 
     implementation fg.deobf("curse.maven:alchemical-power-1297854:9393415")
     implementation fg.deobf("curse.maven:patchouli-306770:7731017")
